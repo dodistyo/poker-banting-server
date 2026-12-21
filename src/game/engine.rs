@@ -213,6 +213,12 @@ impl GameEngine {
             let found = player.hand.iter().position(|c| c.rank == rank && c.suit == suit);
             match found {
                 Some(idx) => {
+                    // Same card_id twice in one play must be rejected: the
+                    // same hand index would be removed twice, eating the
+                    // next card in the hand as well.
+                    if indices_to_remove.contains(&idx) {
+                        return events;
+                    }
                     cards.push(player.hand[idx].clone());
                     indices_to_remove.push(idx);
                 }

@@ -67,6 +67,9 @@ pub fn is_straight(ranks: &[usize]) -> bool {
 }
 
 pub fn detect_combo(cards: &[Card]) -> Option<Combo> {
+    if cards.is_empty() {
+        return None;
+    }
     let n = cards.len();
     let mut sorted = cards.to_vec();
     sorted.sort_by(|a, b| {
