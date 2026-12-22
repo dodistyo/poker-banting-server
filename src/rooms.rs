@@ -991,6 +991,7 @@ impl RoomManager {
         player_id: usize,
         play_limit_secs: Option<u32>,
         winning_point: Option<u32>,
+        bot_difficulty: Option<String>,
     ) -> Result<ServerMsg, String> {
         let code = code.to_uppercase();
         let out = self
@@ -1003,7 +1004,7 @@ impl RoomManager {
                         "Room settings are locked after the game has started".to_string(),
                     );
                 }
-                if play_limit_secs.is_none() && winning_point.is_none() {
+                if play_limit_secs.is_none() && winning_point.is_none() && bot_difficulty.is_none() {
                     return Err("Nothing to update".to_string());
                 }
                 let play_limit = match play_limit_secs {
@@ -1016,11 +1017,20 @@ impl RoomManager {
                     Some(_) => return Err("Winning point must be 1-9999".to_string()),
                     None => room.state.winning_point,
                 };
+                let difficulty = match bot_difficulty {
+                    Some(ref s) => match crate::game::state::BotDifficulty::parse(s) {
+                        Some(d) => d,
+                        None => return Err("Bot difficulty must be easy, normal or hard".to_string()),
+                    },
+                    None => room.state.bot_difficulty,
+                };
                 room.state.play_limit_secs = play_limit;
                 room.state.winning_point = point;
+                room.state.bot_difficulty = difficulty;
                 let msg = ServerMsg::RoomSettings {
                     play_limit_secs: play_limit,
                     winning_point: point,
+                    bot_difficulty: difficulty.as_str().to_string(),
                 };
                 let mut out = MutateOut::default();
                 out.broadcast.push(msg.clone());

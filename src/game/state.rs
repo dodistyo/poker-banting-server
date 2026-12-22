@@ -88,6 +88,36 @@ impl std::fmt::Display for GamePhase {
     }
 }
 
+/// Host-set bot difficulty. `Normal` is the original bot behaviour and the
+/// default; `Easy` conserves high cards, `Hard` sheds the most cards first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BotDifficulty {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl BotDifficulty {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BotDifficulty::Easy => "easy",
+            BotDifficulty::Normal => "normal",
+            BotDifficulty::Hard => "hard",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "easy" => Some(BotDifficulty::Easy),
+            "normal" => Some(BotDifficulty::Normal),
+            "hard" => Some(BotDifficulty::Hard),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameState {
@@ -113,6 +143,10 @@ pub struct GameState {
     /// at a round end wins the whole game. Range 1..=9999.
     #[serde(default = "default_winning_point")]
     pub winning_point: u32,
+    /// Host-set bot difficulty (easy/normal/hard). `default` keeps
+    /// pre-existing serialized rooms deserializing as Normal.
+    #[serde(default)]
+    pub bot_difficulty: BotDifficulty,
     /// Seat id of the match winner, set once and never cleared. While set,
     /// the room is permanently closed to a new game (game over).
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -332,6 +366,7 @@ impl Room {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -743,6 +778,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -1120,6 +1156,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 7,
         };

@@ -45,6 +45,7 @@ fn empty_state() -> GameState {
         log: Vec::new(),
         play_limit_secs: 10,
         winning_point: 50,
+        bot_difficulty: poker_banting_server::game::state::BotDifficulty::Normal,
         game_winner: None,
         turn_seq: 0,
     }

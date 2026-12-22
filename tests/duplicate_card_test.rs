@@ -18,7 +18,7 @@ fn duplicate_card_id_is_rejected_and_hand_untouched() {
         phase: GamePhase::Playing, players, ready: vec![true; 4], current_player: 0,
         trick: TrickState::new(), finished_order: Vec::new(), scores: vec![0; 4],
         round: 1, total_scores: vec![0], three_discard: None, log: Vec::new(),
-        play_limit_secs: 10, winning_point: 50, game_winner: None, turn_seq: 0,
+        play_limit_secs: 10, winning_point: 50, bot_difficulty: poker_banting_server::game::state::BotDifficulty::Normal, game_winner: None, turn_seq: 0,
     };
     let mut eng = GameEngine::new(state);
     let ev = eng.apply_play(0, &["3:diamonds".into(), "3:diamonds".into()]);

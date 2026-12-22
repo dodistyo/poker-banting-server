@@ -59,6 +59,7 @@ fn empty_state() -> GameState {
         log: Vec::new(),
         play_limit_secs: 10,
         winning_point: 50,
+        bot_difficulty: BotDifficulty::Normal,
         game_winner: None,
         turn_seq: 0,
     }
@@ -110,16 +111,16 @@ async fn test_set_room_settings_host_only() {
     manager.join_room(&code, "Bob".to_string()).await.unwrap();
 
     // Non-creator is rejected.
-    assert!(manager.set_room_settings(&code, 1, Some(5), None).await.is_err());
+    assert!(manager.set_room_settings(&code, 1, Some(5), None, None).await.is_err());
 
     // Creator can set both.
-    manager.set_room_settings(&code, 0, Some(5), Some(100)).await.unwrap();
+    manager.set_room_settings(&code, 0, Some(5), Some(100), None).await.unwrap();
     let st = manager.get_state(&code).await.unwrap();
     assert_eq!(st.play_limit_secs, 5);
     assert_eq!(st.winning_point, 100);
 
     // Partial update keeps the other value.
-    manager.set_room_settings(&code, 0, Some(30), None).await.unwrap();
+    manager.set_room_settings(&code, 0, Some(30), None, None).await.unwrap();
     let st = manager.get_state(&code).await.unwrap();
     assert_eq!(st.play_limit_secs, 30);
     assert_eq!(st.winning_point, 100);
@@ -131,18 +132,37 @@ async fn test_set_room_settings_clamps_and_requires_value() {
     let (code, _, _) = manager.create_room("Alice".to_string(), true).await;
 
     // Out-of-range rejected: 0s, >120s, 0 points, >9999 points.
-    assert!(manager.set_room_settings(&code, 0, Some(0), None).await.is_err());
-    assert!(manager.set_room_settings(&code, 0, Some(121), None).await.is_err());
-    assert!(manager.set_room_settings(&code, 0, None, Some(0)).await.is_err());
-    assert!(manager.set_room_settings(&code, 0, None, Some(10000)).await.is_err());
+    assert!(manager.set_room_settings(&code, 0, Some(0), None, None).await.is_err());
+    assert!(manager.set_room_settings(&code, 0, Some(121), None, None).await.is_err());
+    assert!(manager.set_room_settings(&code, 0, None, Some(0), None).await.is_err());
+    assert!(manager.set_room_settings(&code, 0, None, Some(10000), None).await.is_err());
     // Nothing at all is also an error (nothing to set).
-    assert!(manager.set_room_settings(&code, 0, None, None).await.is_err());
+    assert!(manager.set_room_settings(&code, 0, None, None, None).await.is_err());
 
     // Boundaries accepted.
-    manager.set_room_settings(&code, 0, Some(1), Some(9999)).await.unwrap();
+    manager.set_room_settings(&code, 0, Some(1), Some(9999), None).await.unwrap();
     let st = manager.get_state(&code).await.unwrap();
     assert_eq!(st.play_limit_secs, 1);
     assert_eq!(st.winning_point, 9999);
+}
+
+#[tokio::test]
+async fn test_set_room_settings_bot_difficulty() {
+    let manager = test_manager();
+    let (code, _, _) = manager.create_room("Alice".to_string(), true).await;
+
+    // Invalid value rejected; state untouched.
+    assert!(manager.set_room_settings(&code, 0, None, None, Some("insane".to_string())).await.is_err());
+    assert_eq!(manager.get_state(&code).await.unwrap().bot_difficulty, BotDifficulty::Normal);
+
+    // Valid value applies and partial update keeps the other settings.
+    let msg = manager.set_room_settings(&code, 0, None, None, Some("hard".to_string())).await.unwrap();
+    assert_eq!(msg, ServerMsg::RoomSettings { play_limit_secs: 10, winning_point: 50, bot_difficulty: "hard".to_string() });
+    assert_eq!(manager.get_state(&code).await.unwrap().bot_difficulty, BotDifficulty::Hard);
+
+    let msg = manager.set_room_settings(&code, 0, None, None, Some("easy".to_string())).await.unwrap();
+    assert_eq!(msg, ServerMsg::RoomSettings { play_limit_secs: 10, winning_point: 50, bot_difficulty: "easy".to_string() });
+    assert_eq!(manager.get_state(&code).await.unwrap().bot_difficulty, BotDifficulty::Easy);
 }
 
 #[tokio::test]
@@ -151,13 +171,13 @@ async fn test_set_room_settings_only_before_first_round() {
     let (code, pid, _) = manager.create_room("Alice".to_string(), true).await;
 
     // Works in a fresh Lobby (before the first round has started).
-    manager.set_room_settings(&code, pid, Some(7), None).await.unwrap();
+    manager.set_room_settings(&code, pid, Some(7), None, None).await.unwrap();
 
     // Start the first round. Settings must now be locked for good — the
     // host only tunes them at the very beginning of the room.
     manager.start_game(&code, pid).await.unwrap();
 
-    let err = manager.set_room_settings(&code, pid, Some(7), None).await.unwrap_err();
+    let err = manager.set_room_settings(&code, pid, Some(7), None, None).await.unwrap_err();
     assert!(
         err.contains("locked"),
         "settings must be locked after the first round, got: {err}"
@@ -223,7 +243,7 @@ async fn test_watchdog_auto_moves_stalled_human() {
     let (code, _, _) = manager.create_room("Alice".to_string(), true).await;
 
     // Tiny turn limit so the watchdog fires fast.
-    manager.set_room_settings(&code, 0, Some(1), None).await.unwrap();
+    manager.set_room_settings(&code, 0, Some(1), None, None).await.unwrap();
 
     manager.start_game(&code, 0).await.unwrap();
 
@@ -358,14 +378,16 @@ fn test_set_room_settings_message_wire_format() {
     let msg = ClientMsg::SetRoomSettings {
         play_limit_secs: Some(15),
         winning_point: Some(60),
+        bot_difficulty: Some("hard".to_string()),
     };
     let v: serde_json::Value = serde_json::to_value(&msg).unwrap();
     assert_eq!(v["type"], "setRoomSettings");
     assert_eq!(v["playLimitSecs"], 15);
     assert_eq!(v["winningPoint"], 60);
+    assert_eq!(v["botDifficulty"], "hard");
 
     let back: ClientMsg = serde_json::from_str(
-        r#"{"type":"setRoomSettings","playLimitSecs":15,"winningPoint":60}"#,
+        r#"{"type":"setRoomSettings","playLimitSecs":15,"winningPoint":60,"botDifficulty":"hard"}"#,
     )
     .unwrap();
     assert_eq!(
@@ -373,6 +395,7 @@ fn test_set_room_settings_message_wire_format() {
         ClientMsg::SetRoomSettings {
             play_limit_secs: Some(15),
             winning_point: Some(60),
+            bot_difficulty: Some("hard".to_string()),
         }
     );
 
@@ -380,11 +403,13 @@ fn test_set_room_settings_message_wire_format() {
     let s = ServerMsg::RoomSettings {
         play_limit_secs: 15,
         winning_point: 60,
+        bot_difficulty: "hard".to_string(),
     };
     let v: serde_json::Value = serde_json::to_value(&s).unwrap();
     assert_eq!(v["type"], "roomSettings");
     assert_eq!(v["playLimitSecs"], 15);
     assert_eq!(v["winningPoint"], 60);
+    assert_eq!(v["botDifficulty"], "hard");
 }
 
 // ─── Round counting: the counter advances the moment a round finishes ───

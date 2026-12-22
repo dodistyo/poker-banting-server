@@ -551,6 +551,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         }
@@ -665,6 +666,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         });

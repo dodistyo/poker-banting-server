@@ -1,7 +1,7 @@
 use super::card::Card;
 use super::combo::{self, Combo, ComboType};
 use super::rules::validate_play;
-use super::state::GameState;
+use super::state::{BotDifficulty, GameState};
 
 /// Bot decides whether to play or pass.
 /// Returns Some(card_indices) to play, or None to pass.
@@ -25,20 +25,64 @@ pub fn bot_play(state: &GameState, bot_id: usize) -> Option<Vec<usize>> {
         combo::detect_combo(&state.trick.cards)
     }).flatten();
 
-    // If no table combo, it's a free play — play lowest valid combo
+    // If no table combo, it's a free play. Normal/Easy keep the original
+    // weakest-first lead; Hard sheds the most cards first.
     if state.trick.combo_player.is_none() {
-        return bot_free_play(hand);
+        return match state.bot_difficulty {
+            BotDifficulty::Hard => bot_free_play_hard(hand),
+            _ => bot_free_play(hand),
+        };
     }
 
-    // Try to beat the table combo
+    // Try to beat the table combo. Easy conserves high cards/bombs and
+    // passes on expensive beats; Normal/Hard take the lowest beating combo.
     if let Some(ref tc) = table_combo {
-        if let Some(indices) = bot_beat_play(hand, tc) {
-            return Some(indices);
-        }
+        return match state.bot_difficulty {
+            BotDifficulty::Easy => bot_beat_play_easy(hand, tc),
+            _ => bot_beat_play(hand, tc),
+        };
     }
 
     // Can't beat, pass
     None
+}
+
+/// Free play (Hard): shed the most cards first (longest combo), tie-break
+/// by lowest strength. Multi-card combos therefore beat leading a single,
+/// and a single A/2 is only led when the hand holds nothing else.
+fn bot_free_play_hard(hand: &[Card]) -> Option<Vec<usize>> {
+    let combos = find_valid_combos(hand);
+    if combos.is_empty() {
+        return None;
+    }
+    let mut best = &combos[0];
+    let mut best_len = best.indices.len();
+    let mut best_strength = combo_strength(hand, best);
+    for combo in &combos[1..] {
+        let strength = combo_strength(hand, combo);
+        if combo.indices.len() > best_len
+            || (combo.indices.len() == best_len && strength < best_strength)
+        {
+            best = combo;
+            best_len = combo.indices.len();
+            best_strength = strength;
+        }
+    }
+    Some(best.indices.clone())
+}
+
+/// Beat play (Easy): like the lowest beating combo, but pass instead of
+/// spending a bomb or a top card (A/2, rank_index >= 11) to win the trick.
+fn bot_beat_play_easy(hand: &[Card], table: &Combo) -> Option<Vec<usize>> {
+    let best = bot_beat_play(hand, table)?;
+    let cards = find_valid_combos(hand)
+        .into_iter()
+        .find(|c| c.indices == best)?;
+    let top_rank = cards.combo.cards.last().map(|c| c.rank_index()).unwrap_or(0);
+    if cards.combo.combo_type == ComboType::Bomb || top_rank >= 11 {
+        return None;
+    }
+    Some(best)
 }
 
 /// Free play: play lowest valid combo to save good cards.
@@ -273,6 +317,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         }
@@ -403,5 +448,80 @@ mod tests {
         let king_strength = combo_strength(&hand, &combos[1]);
 
         assert!(three_strength < king_strength);
+    }
+
+    fn set_table_single(state: &mut GameState, rank: Rank, suit: Suit) {
+        state.trick.cards = vec![card(rank, suit)];
+        state.trick.combo_type = Some(ComboType::Single);
+        state.trick.combo_player = Some(1);
+    }
+
+    #[test]
+    fn test_default_difficulty_is_normal() {
+        let state = make_state(vec![card(Rank::Three, Suit::Diamonds)]);
+        assert_eq!(state.bot_difficulty, BotDifficulty::Normal);
+    }
+
+    #[test]
+    fn test_easy_passes_when_only_expensive_beat() {
+        // Only a single 2 beats the table single K. Normal beats it;
+        // Easy conserves the 2 and passes.
+        let mut normal = make_state(vec![card(Rank::Two, Suit::Diamonds)]);
+        set_table_single(&mut normal, Rank::King, Suit::Diamonds);
+        assert_eq!(bot_play(&normal, 0), Some(vec![0]));
+
+        let mut easy = make_state(vec![card(Rank::Two, Suit::Diamonds)]);
+        easy.bot_difficulty = BotDifficulty::Easy;
+        set_table_single(&mut easy, Rank::King, Suit::Diamonds);
+        assert_eq!(bot_play(&easy, 0), None);
+    }
+
+    #[test]
+    fn test_easy_beats_with_cheap_single() {
+        let mut easy = make_state(vec![card(Rank::Four, Suit::Diamonds)]);
+        easy.bot_difficulty = BotDifficulty::Easy;
+        set_table_single(&mut easy, Rank::Three, Suit::Diamonds);
+        assert_eq!(bot_play(&easy, 0), Some(vec![0]));
+    }
+
+    #[test]
+    fn test_normal_free_play_picks_weakest() {
+        // Pair of 3s (weakest by strength) vs 3-4-5 straight: Normal
+        // keeps the old weakest-first behaviour.
+        let state = make_state(vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+        ]);
+        assert_eq!(bot_play(&state, 0), Some(vec![0, 1]));
+    }
+
+    #[test]
+    fn test_hard_free_play_sheds_most_cards() {
+        // Same hand: Hard sheds the 3-card straight over the 2-card pair.
+        let mut hard = make_state(vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+        ]);
+        hard.bot_difficulty = BotDifficulty::Hard;
+        assert_eq!(bot_play(&hard, 0), Some(vec![0, 2, 3]));
+    }
+
+    #[test]
+    fn test_hard_beat_uses_lowest_beating_combo() {
+        let mut hard = make_state(vec![
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Clubs),
+        ]);
+        hard.bot_difficulty = BotDifficulty::Hard;
+        hard.trick.cards = vec![card(Rank::Three, Suit::Diamonds), card(Rank::Three, Suit::Clubs)];
+        hard.trick.combo_type = Some(ComboType::Pair);
+        hard.trick.combo_player = Some(1);
+        assert_eq!(bot_play(&hard, 0), Some(vec![0, 1]));
     }
 }

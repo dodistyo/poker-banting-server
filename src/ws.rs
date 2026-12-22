@@ -193,13 +193,13 @@ async fn handle_ws(socket: WebSocket, rooms: Arc<RoomManager>) {
                     }
                 }
             }
-            ClientMsg::SetRoomSettings { play_limit_secs, winning_point } => {
+            ClientMsg::SetRoomSettings { play_limit_secs, winning_point, bot_difficulty } => {
                 if room_code.is_none() || player_id.is_none() {
                     continue;
                 }
                 let code = room_code.clone().unwrap();
                 let pid = player_id.unwrap();
-                match rooms.set_room_settings(&code, pid, play_limit_secs, winning_point).await {
+                match rooms.set_room_settings(&code, pid, play_limit_secs, winning_point, bot_difficulty).await {
                     Ok(server_msg) => {
                         // The manager already broadcast RoomSettings to the
                         // whole room so every client stays in sync; reply only

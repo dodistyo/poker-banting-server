@@ -3,6 +3,10 @@ use crate::game::state::GameState;
 
 const fn default_is_public() -> bool { true }
 
+fn default_room_settings_difficulty() -> String {
+    String::from("normal")
+}
+
 // Client → Server messages
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -45,13 +49,15 @@ pub enum ClientMsg {
     },
     #[serde(rename = "startGame")]
     StartGame,
-    /// Host-only: update play limit and/or winning point.
+    /// Host-only: update play limit, winning point and/or bot difficulty.
     #[serde(rename = "setRoomSettings")]
     SetRoomSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         play_limit_secs: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         winning_point: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bot_difficulty: Option<String>,
     },
     #[serde(rename = "leaveRoom")]
     LeaveRoom,
@@ -131,6 +137,8 @@ pub enum ServerMsg {
     RoomSettings {
         play_limit_secs: u32,
         winning_point: u32,
+        #[serde(default = "default_room_settings_difficulty")]
+        bot_difficulty: String,
     },
     #[serde(rename = "error")]
     Error {
@@ -268,6 +276,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -310,6 +319,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -419,6 +429,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -467,6 +478,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
@@ -529,6 +541,7 @@ mod tests {
             log: Vec::new(),
             play_limit_secs: 10,
             winning_point: 50,
+            bot_difficulty: crate::game::state::BotDifficulty::Normal,
             game_winner: None,
             turn_seq: 0,
         };
